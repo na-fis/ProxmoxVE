@@ -120,6 +120,7 @@ Group=root
 UMask=0000
 Type=exec
 WorkingDirectory=/opt/seerr
+Environment=NODE_ENV=production
 Environment=CONFIG_DIRECTORY=/var/lib/seerr
 ExecStart=/usr/bin/node /opt/seerr/dist/index.js
 Restart=on-failure
