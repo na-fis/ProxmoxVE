@@ -20,6 +20,7 @@ This repository contains tools, helper scripts, and automation workflows for man
 | **103** | **pihole** | `192.168.50.244` | Network DNS sinkhole & ad blocker |
 | **104** | **traefik** | `192.168.50.240` | Reverse proxy and edge SSL termination |
 | **106** | **nextcloudpi** | LAN | Nextcloud instance |
+| **108** | **immich** | `192.168.50.247` | **Immich Media Server & Photo Frame Hub** (Debian 13, 6GB RAM, 40GB disk). Runs `immich-web.service` on port 2283 and `immichframe.service` on port 8080. |
 
 ---
 
@@ -73,3 +74,4 @@ pve free -h
 * **`proxmox_update_fix.md`**: Architectural breakdown of the in-memory curl wrapper deployed across containers to resolve GitHub API rate-limiting issues when running container update scripts.
 * **`HDD_SPINDOWN.md`**: Guide for hard drive spindown and power management on the Proxmox storage drives.
 * **`setup_proxmox_update_fix.sh`**: Automated installer to apply the update fix across cluster containers.
+* **`IMMICH_PHOTO_FRAME.md`**: Architecture and operations guide for connecting digital photo frames (Polaroid PDWX-1050C, Frameo) directly to the Immich server on LXC 108.
