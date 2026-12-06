@@ -111,16 +111,16 @@ Both frames are configured with identical active hours in `com.immichframe.immic
    * Extract `lib/armeabi-v7a/*.so` (`libwebviewchromium.so`, `libcrashpad_handler_trampoline.so`) into `/system/app/webview/lib/arm/`.
    * Replace `/system/app/webview/webview.apk` with Bromite `86.0.4240.194/arm_SystemWebView.apk` (`com.android.webview`), remove `/system/app/webview/oat` and `/data/dalvik-cache/arm/*webview*`, fix permissions (`755` dirs, `644` files).
    * Install **ISRG Root X1** (`6187b673.0`) and **ISRG Root X2** (`8794b4e3.0`) into `/system/etc/security/cacerts/` (`644`, `root:root`) so `https://openweathermap.org` weather icons validate cleanly on Android 6.0.1, then reboot.
-3. **Persist CPU `performance` Governor (`/system/bin/install-recovery.sh`):**
-   * Eliminates `interactive` governor (`408 MHz` -> `1200 MHz`) ramp latency between transition frames (`27–48 ms` vs `57 ms` at 90th percentile).
-   * Appends a `(sleep 25; echo performance > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor; echo 400000000 > /sys/devices/10091000.gpu/clock) &` block to `/system/bin/install-recovery.sh` so it runs after `init.rk30board.rc`'s `on property:sys.boot_completed=1`.
+3. **Persist Energy-Efficient Fast-Ramp `interactive` Governor (`/system/bin/install-recovery.sh`):**
+   * Lets the CPU idle cool and low-power at `216 MHz` between slides while ramping immediately to `1200 MHz` on transitions (`32 ms` 90th percentile, matching the Pexar PX-110 without hitting the `85°C` thermal target).
+   * Appends a `(sleep 25; ...)` block to `/system/bin/install-recovery.sh` (running after `init.rk30board.rc`'s `on property:sys.boot_completed=1`) setting `scaling_governor=interactive`, `scaling_min_freq=216000`, `hispeed_freq=1200000`, `go_hispeed_load=25`, `timer_rate=10000`, `above_hispeed_delay=0`, `min_sample_time=80000`, `target_loads=60`, `io_is_busy=1`.
 4. Install `ImmichFrame_v52.apk`:
    ```bash
    adb -s 192.168.50.149:5555 install -r ImmichFrame_v52.apk
    ```
 5. Configure `/data/data/com.immichframe.immichframe/shared_prefs/com.immichframe.immichframe_preferences.xml`:
    * `webview_url`: `http://192.168.50.247:8081` (Polaroid 1:1 resizing proxy)
-   * `useWebView`: `true` (runs at ~42–43 FPS / `27–48 ms` 90th percentile with Bromite v86; see [POLAROID_STUTTER_HANDOFF.md](POLAROID_STUTTER_HANDOFF.md) for full `atrace` / `framestats` analysis and AOSP feasibility notes)
+   * `useWebView`: `true` (runs at ~42 FPS / `32 ms` 90th percentile with Bromite v86; see [POLAROID_STUTTER_HANDOFF.md](POLAROID_STUTTER_HANDOFF.md) for full `atrace` / `framestats` analysis and AOSP feasibility notes)
    * `blurredBackground`: `true`
    * `showCurrentDate`: `true`
    * `activeTimes`: `true` (`07:00`–`00:00` daily)
