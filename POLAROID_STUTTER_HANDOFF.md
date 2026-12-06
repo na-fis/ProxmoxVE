@@ -3,17 +3,17 @@
 ## Summary
 The **Polaroid PDWX-1050C** (`192.168.50.149:5555`, Rockchip RK312x Cortex-A7, Mali-400 MP2, Android 6.0.1) previously rendered `ImmichFrame_v52.apk` WebView transitions at ~10–11 FPS (`91–97%` jank, `90th percentile: 89–101 ms`, `Missed Vsync: 19–65`).
 
-Profiling with `atrace` + `dumpsys gfxinfo framestats` identified **four compounding bottlenecks**, and resolving all four together improved transition performance to **~42–43 FPS (`85 frames` / 2s transition, `90th percentile: 27–48 ms`, `Missed Vsync: 1–2`)** while keeping `useWebView: true` and `TransitionDuration: 2`:
+Profiling with `atrace` + `dumpsys gfxinfo framestats` identified **four compounding bottlenecks**, and resolving all four together improved transition performance to **~42 FPS (`169 frames` across 2 transitions, `36.69%` jank, `90th percentile: 32 ms`, `Missed Vsync: 2`)** while keeping `useWebView: true`, `TransitionDuration: 2`, and a cool/energy-efficient `216 MHz`-idle `interactive` CPU profile:
 
-| Metric (Polaroid Transition Cycle) | Before (Bromite 96, `:8080`, stock JS) | After (Bromite 86, `:8081`, patched JS, `performance` gov) | Pexar PX-110 Reference (Android 11) |
+| Metric (Polaroid Transition Cycle) | Before (Bromite 96, `:8080`, stock JS) | After (Bromite 86, `:8081`, patched JS, tuned `interactive`) | Pexar PX-110 Reference (Android 11) |
 | :--- | :--- | :--- | :--- |
-| Frames per 2s transition | ~46–58 (~23–29/s) | **~84–85** (~42–43 FPS on 52.85 Hz panel) | ~112 (~30 FPS on 60 Hz panel) |
-| Janky frames % | 84.8%–98.2% | **24.7%–42.0%** | 91.1%–97.3% |
-| 90th percentile frame time | 89–101 ms | **27–48 ms** | 32 ms |
-| 95th percentile frame time | 97–105 ms | **48–57 ms** | 34–36 ms |
-| 99th percentile frame time | 117–133 ms | **61–69 ms** | 38–42 ms |
-| Missed Vsync (per 1–2 cycles) | 10–65 | **1–2** | 0 |
-| Slow bitmap uploads | 2–14 | **0–3** | 0 |
+| Frames per 2s transition | ~46–58 (~23–29/s) | **~84–85** (~42 FPS on 52.85 Hz panel) | ~112 (~30 FPS on 60 Hz panel) |
+| Janky frames % | 84.8%–98.2% | **36.7%** | 91.1%–97.3% |
+| 90th percentile frame time | 89–101 ms | **32 ms** | 32 ms |
+| 95th percentile frame time | 97–105 ms | **57 ms** | 34–36 ms |
+| 99th percentile frame time | 117–133 ms | **69 ms** | 38–42 ms |
+| Missed Vsync (per 1–2 cycles) | 10–65 | **2** | 0 |
+| Slow bitmap uploads | 2–14 | **1** | 0 |
 
 ---
 
@@ -28,8 +28,9 @@ Profiling with `atrace` + `dumpsys gfxinfo framestats` identified **four compoun
    - `se()` triggered fetching/decoding of the next 5 queued assets right at `t = 0` when the transition started.
    - `/api/Asset/{id}/Asset` served `1440×1920` / `1920×1440` JPEGs (~216 ms `GpuImageDecodeCache::DecodeImage`, `Chrome_InProcGp` holding `160–200 MB` `mali_mem`, occasional `GL_OUT_OF_MEMORY` in `glFramebufferTexture2D`, and up to 24 ms `WaitSyncToken` / 227–263 ms first-frame upload stalls on fade-in).
    - Testing client-side `<canvas>` downscaling caused a 376 ms `Canvas2DLayerBridge::flushRecording` + `GLES2::ReadPixels` main-thread stall, confirming resizing must happen server-side.
-4. **CPU Frequency Ramp Latency (`interactive` Governor) Masking Gains:**
-   - With `VizForWebView` removed and textures sized 1:1, the `interactive` governor (`408 MHz` idle) still showed `57 ms` 90th percentile due to 20 ms ramp-up/ramp-down lag between frames. Locking the CPU governor to `performance` removed ramp jitter (`27–48 ms` 90th percentile). *(Note: `gpu/clock` can be nudged to `400000000`, though Mali's `mali-utgard` driver resets `clock` to `200000000` on idle runtime suspend).*
+4. **CPU Frequency Ramp Latency (Stock `interactive` Tunables):**
+   - With `VizForWebView` removed and textures sized 1:1, the stock `interactive` governor still showed `57 ms` 90th percentile due to 20 ms ramp-up lag (`timer_rate=20000`, conservative load thresholds). Conversely, locking `performance` at `1.2 GHz` continuously kept the SoC near Rockchip's `85°C` thermal target (`cpu_temp_enable=1`), causing occasional one-bin thermal step-downs to `1008 MHz` (`48 ms` 90th percentile over 65s).
+   - Tuning `interactive` with `scaling_min_freq=216000`, `hispeed_freq=1200000`, `go_hispeed_load=25`, `timer_rate=10000`, `above_hispeed_delay=0`, `min_sample_time=80000`, `target_loads=60`, `io_is_busy=1` lets the CPU idle cool at `216 MHz` while ramping immediately to `1.2 GHz` for transitions—yielding **`32 ms` 90th percentile** (`36.69%` jank, matching Pexar PX-110).
 
 ---
 
@@ -69,6 +70,6 @@ Why AOSP is not the answer:
 - **Polaroid config:** `/data/data/com.immichframe.immichframe/shared_prefs/com.immichframe.immichframe_preferences.xml` -> `webview_url = http://192.168.50.247:8081` (Pexar remains untouched on `:8080`).
 - **Why:** Intercepts `GET /api/Asset/{id}/Asset`, downscales JPEGs once via `/usr/local/bin/vipsthumbnail` to 1:1 Polaroid display bounds (`640×853` for portrait splitview, `1280×960` for landscape), and serves cached JPEGs in <1 ms. Cuts client image decode from ~216 ms to ~38 ms and drops `Chrome_InProcGp` `mali_mem` from `160–200 MB` down to `~26–45 MB`.
 
-### 4. Polaroid Boot-Persisted CPU Governor (`/system/bin/install-recovery.sh`)
-- **Why:** Eliminates `interactive` (`408 MHz` -> `1200 MHz`) frequency ramp lag between transition frames. Runs in the background after `sleep 25` (so it applies after `init.rk30board.rc`'s `on property:sys.boot_completed=1` resets `scaling_min_freq`) to set `scaling_governor=performance` and boost `gpu/clock=400000000`.
-- **Verified Post-Reboot:** Cold boot confirmed `versionName=86.0.4240.194` active, `install-recovery.sh` tuning applied, and `dumpsys gfxinfo` steady at `169 frames` / `90th: 48 ms` / `Missed Vsync: 2` over a 65s (2-transition) window.
+### 4. Polaroid Boot-Persisted Energy-Efficient `interactive` Governor (`/system/bin/install-recovery.sh`)
+- **Why:** Allows the CPU to idle cool and energy-efficiently at `216 MHz` during the 28-second static intervals while eliminating ramp lag on transition start. Runs in the background after `sleep 25` (so it applies after `init.rk30board.rc`'s `on property:sys.boot_completed=1` resets `scaling_min_freq`) to set `scaling_governor=interactive`, `scaling_min_freq=216000`, `hispeed_freq=1200000`, `go_hispeed_load=25`, `timer_rate=10000`, `above_hispeed_delay=0`, `min_sample_time=80000`, `target_loads=60`, and `io_is_busy=1`.
+- **Verified State:** Cold boot confirmed `versionName=86.0.4240.194` active and `install-recovery.sh` hook running; 65s (2-transition) verification under this final `interactive` profile measured `169 frames`, `36.69%` jank, `90th: 32 ms`, `Missed Vsync: 2`, with `216 MHz` idle residency (`+16.71 s` over 65s).
