@@ -28,8 +28,8 @@ This guide details the integration, deployment, configuration, and rollback proc
              │ Polaroid PDWX-1050C │                         │ Pexar 11" 2K PX-110 │
              │   192.168.50.149    │                         │   192.168.50.131    │
              │ Android 6.0.1 (Root)│                         │ Android 11 (su 0)   │
-             │  ImmichFrame (Native│                         │ ImmichFrame (WebView│
-             │    useWebView=false)│                         │    useWebView=true) │
+             │ ImmichFrame (WebView│                         │ ImmichFrame (WebView│
+             │   Bromite v96)      │                         │   SystemWebView 106)│
              └─────────────────────┘                         └─────────────────────┘
 ```
 
@@ -41,16 +41,17 @@ To avoid running separate local machines or extra containers, **ImmichFrame** ru
 
 * **Service Unit:** `/etc/systemd/system/immichframe.service`
 * **Application Path:** `/opt/immichframe`
-* **Configuration:** `/opt/immichframe/Config/Settings.yml`
+* **Configuration:** `/opt/immichframe/Config/Settings.yml` (runtime source of truth is SQLite `/opt/immichframe/Config/immichframe.db`, editable live via `/admin`)
 * **Active Target Album:** `Photo-Frame` (`e1cbd7ad-4009-4333-a587-bcabc75760f6`, 389 assets backdated to 2024-01-01)
 * **Listen Address:** `http://0.0.0.0:8080` (External: `http://192.168.50.247:8080`)
 * **Local Backend Link:** Connects to Immich locally on `http://localhost:2283`
 * **Features Configured:**
   * `ImageFill`: `true` (Fills the display edge-to-edge via `CENTER_CROP`, removing pillarboxing/letterboxing)
-  * `ShowPhotoDate`: `false` (Hides misleading imported photo EXIF dates while preserving current date/clock)
+  * `ShowPhotoDate`: `false` / `ShowAlbumName`: `false` / `ShowWeatherDescription`: `false`
   * `ImageZoom`: `false` / `ImagePan`: `false` (Steady non-distorted display)
   * `ImageLocationFormat`: `"City, State"` (Spaced format, country omitted)
-  * `Weather`: OpenWeatherMap integration configured for exact coordinates `37.262881, -121.863744` with station label set to **San Jose** in imperial units (`°F`), displaying native condition symbols and Title Case phrasing (e.g. `⛅ Partly Cloudy`, `☀️ Clear Skies`, `🌧️ Light Rain`).
+  * `Weather`: OpenWeatherMap integration configured for exact coordinates `37.262881, -121.863744` with station label set to **San Jose** in imperial units (`°F`), rounded to whole integers (`.toFixed(0)` in `2.Cuq1eMNM.js`).
+  * **Custom WebView CSS (`/opt/immichframe/wwwroot/index.html`, `#custom-px110-layout`):** Flush-left flex-column `#clock` (`3.25rem` clock, `1.35rem` date, `1.5rem` weather with icon on the right via `order: 4`), and `1.1rem` medium-weight bottom-right metadata with strong text/drop shadows.
 
 ### Management Commands (via Host / Antigravity LXC 107)
 ```bash
@@ -91,17 +92,21 @@ Both frames are configured with identical active hours in `com.immichframe.immic
 
 ### Setup Steps
 1. Connect via ADB (`adb connect 192.168.50.149:5555`).
-2. Install `ImmichFrame_v52.apk`:
+2. **Upgrade System WebView to Bromite `96.0.4664.183`** (last Bromite release using `com.android.webview` + supporting Android 6.0 API 23; stock v44 lacks ES6 support):
+   * Back up `/system/app/webview/*` to `/data/local/tmp/webview_backup/`.
+   * Extract `lib/armeabi-v7a/*.so` (`libwebviewchromium.so`, `libcrashpad_handler_trampoline.so`) into `/system/app/webview/lib/arm/`.
+   * Replace `/system/app/webview/webview.apk` with Bromite `96.0.4664.183/arm_SystemWebView.apk`, remove `/system/app/webview/oat` and `/data/dalvik-cache/arm/*webview*`, fix permissions (`755` dirs, `644` files), and reboot.
+3. Install `ImmichFrame_v52.apk`:
    ```bash
    adb -s 192.168.50.149:5555 install -r ImmichFrame_v52.apk
    ```
-3. Configure `/data/data/com.immichframe.immichframe/shared_prefs/com.immichframe.immichframe_preferences.xml`:
+4. Configure `/data/data/com.immichframe.immichframe/shared_prefs/com.immichframe.immichframe_preferences.xml`:
    * `webview_url`: `http://192.168.50.247:8080`
-   * `useWebView`: `false` (Forces native Android RenderScript/Bitmap decoding, avoiding legacy Chromium 44 ES6 syntax errors)
+   * `useWebView`: `true` (works cleanly with Bromite WebView v96)
    * `blurredBackground`: `true`
    * `showCurrentDate`: `true`
    * `activeTimes`: `true` (`07:00`–`00:00` daily)
-4. Disable the factory Polaroid slideshow launcher (reversible):
+5. Disable the factory Polaroid slideshow launcher (reversible):
    ```bash
    adb -s 192.168.50.149:5555 shell "su -c 'pm disable com.cloudhearing.polaroid.frame.android'"
    ```
@@ -110,6 +115,8 @@ Both frames are configured with identical active hours in `com.immichframe.immic
 ```bash
 adb connect 192.168.50.149:5555
 adb -s 192.168.50.149:5555 shell "su -c 'pm enable com.cloudhearing.polaroid.frame.android'"
+# Optional: restore stock WebView v44 from /data/local/tmp/webview_backup/
+adb -s 192.168.50.149:5555 shell "su -c 'mount -o rw,remount /system && rm -rf /system/app/webview/lib && cp -r /data/local/tmp/webview_backup/* /system/app/webview/ && chmod 755 /system/app/webview /system/app/webview/oat /system/app/webview/oat/arm && chmod 644 /system/app/webview/webview.apk /system/app/webview/oat/arm/* && chown -R root:root /system/app/webview && sync && mount -o ro,remount /system'"
 adb -s 192.168.50.149:5555 reboot
 ```
 *(Optional: uninstall `com.immichframe.immichframe` with `adb uninstall com.immichframe.immichframe` if reverting completely.)*
