@@ -29,7 +29,7 @@ This guide details the integration, deployment, configuration, and rollback proc
              │   192.168.50.149    │                         │   192.168.50.131    │
              │ Android 6.0.1 (Root)│                         │ Android 11 (su 0)   │
              │ ImmichFrame (WebView│                         │ ImmichFrame (WebView│
-             │   Bromite v96)      │                         │   SystemWebView 106)│
+             │   Bromite v86, :8081│                         │   SystemWebView 106)│
              └─────────────────────┘                         └─────────────────────┘
 ```
 
@@ -46,6 +46,11 @@ To avoid running separate local machines or extra containers, **ImmichFrame** ru
 * **Listen Address:** `http://0.0.0.0:8080` (External: `http://192.168.50.247:8080`)
 * **Local Backend Link:** Connects to Immich locally on `http://localhost:2283`
 * **Partner People Sharing (`person_user` + `trg_auto_share_named_person`):** All named people (`name <> ''`) are shared bidirectionally between `partner` accounts (`612643b4-...` <-> `570ad3f2-...`, currently 64 + 14 rows) in `person_user` (`role = 'read'`), and a Postgres trigger (`trg_auto_share_named_person` on `person` `AFTER INSERT OR UPDATE OF name`) automatically shares any newly named person so ImmichFrame always receives people tags for both users' photos. *(Rollback: `DROP TRIGGER IF EXISTS trg_auto_share_named_person ON person; DROP FUNCTION IF EXISTS auto_share_named_person_with_partner();`)*
+* **Polaroid Resizing Proxy (`immichframe-polaroid.service`, `:8081`):** `/opt/immichframe/polaroid_proxy.py` proxies `http://127.0.0.1:8080` on port `8081` for the Polaroid, downscaling `/api/Asset/{id}/Asset` JPEGs once via `/usr/local/bin/vipsthumbnail` to 1:1 display bounds (`640×853` for portrait splitview, `1280×960` for landscape) and caching them in `/var/cache/immichframe-polaroid/`. Cuts client image decode from ~216 ms to ~38 ms and Mali GPU memory from 160–200 MB to ~26–45 MB while leaving `:8080` untouched for the Pexar PX-110.
+* **Frontend Performance Patches (`/opt/immichframe/wwwroot/_app/immutable/nodes/2.Cuq1eMNM.js`, backup at `.bak`):**
+  * Hidden `ProgressBar` (`lr`) uses `setTimeout` instead of a 53 Hz `requestAnimationFrame` `Tween` when `ShowProgressBar: false`.
+  * `se()` defers next-slide prefetching/blob eviction until `transitionDuration * 1000 + 500 ms` after transition start (so it runs during the 28s idle window).
+  * `will-change: opacity` on the transition wrapper (`dn`) + `img.decode()` pre-decode in `ba(W)`.
 * **Features Configured:**
   * `TransitionDuration`: `2` / `ShowProgressBar`: `false` (disabling the 60fps progress bar + `#clock` `filter: none` cuts Polaroid idle CPU from 56% to 15%)
   * `ImageFill`: `true` (Fills the display edge-to-edge via `CENTER_CROP`, removing pillarboxing/letterboxing)
@@ -100,22 +105,26 @@ Both frames are configured with identical active hours in `com.immichframe.immic
 
 ### Setup Steps
 1. Connect via ADB (`adb connect 192.168.50.149:5555`).
-2. **Upgrade System WebView to Bromite `96.0.4664.183` & Add Let's Encrypt Root CAs:**
-   * Back up `/system/app/webview/*` to `/data/local/tmp/webview_backup/`.
+2. **Install Bromite SystemWebView `86.0.4240.194` (`GLRenderer`) & Let's Encrypt Root CAs:**
+   * *Why v86 instead of v96:* Chromium 90+ enabled `VizForWebView` + `UseSkiaRenderer` by default, causing 25–43 ms/frame `ScheduleOnVizAndBlock` stalls on Mali-400 (`r6p0`, OpenGL ES 2.0 only). Bromite `86.0.4240.194` supports ES2021 (`??=`, `||=`) required by Svelte 5 while retaining the single-thread `GLRenderer` path.
+   * Back up stock `/system/app/webview/*` to `/data/local/tmp/webview_backup/` (and Bromite 96 in `/data/local/tmp/webview_96_backup/`).
    * Extract `lib/armeabi-v7a/*.so` (`libwebviewchromium.so`, `libcrashpad_handler_trampoline.so`) into `/system/app/webview/lib/arm/`.
-   * Replace `/system/app/webview/webview.apk` with Bromite `96.0.4664.183/arm_SystemWebView.apk` (last release using `com.android.webview` + supporting API 23), remove `/system/app/webview/oat` and `/data/dalvik-cache/arm/*webview*`, fix permissions (`755` dirs, `644` files).
+   * Replace `/system/app/webview/webview.apk` with Bromite `86.0.4240.194/arm_SystemWebView.apk` (`com.android.webview`), remove `/system/app/webview/oat` and `/data/dalvik-cache/arm/*webview*`, fix permissions (`755` dirs, `644` files).
    * Install **ISRG Root X1** (`6187b673.0`) and **ISRG Root X2** (`8794b4e3.0`) into `/system/etc/security/cacerts/` (`644`, `root:root`) so `https://openweathermap.org` weather icons validate cleanly on Android 6.0.1, then reboot.
-3. Install `ImmichFrame_v52.apk`:
+3. **Persist CPU `performance` Governor (`/system/bin/install-recovery.sh`):**
+   * Eliminates `interactive` governor (`408 MHz` -> `1200 MHz`) ramp latency between transition frames (`27–48 ms` vs `57 ms` at 90th percentile).
+   * Appends a `(sleep 25; echo performance > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor; echo 400000000 > /sys/devices/10091000.gpu/clock) &` block to `/system/bin/install-recovery.sh` so it runs after `init.rk30board.rc`'s `on property:sys.boot_completed=1`.
+4. Install `ImmichFrame_v52.apk`:
    ```bash
    adb -s 192.168.50.149:5555 install -r ImmichFrame_v52.apk
    ```
-4. Configure `/data/data/com.immichframe.immichframe/shared_prefs/com.immichframe.immichframe_preferences.xml`:
-   * `webview_url`: `http://192.168.50.247:8080`
-   * `useWebView`: `true` (works cleanly with Bromite WebView v96)
+5. Configure `/data/data/com.immichframe.immichframe/shared_prefs/com.immichframe.immichframe_preferences.xml`:
+   * `webview_url`: `http://192.168.50.247:8081` (Polaroid 1:1 resizing proxy)
+   * `useWebView`: `true` (runs at ~42–43 FPS / `27–48 ms` 90th percentile with Bromite v86; see [POLAROID_STUTTER_HANDOFF.md](POLAROID_STUTTER_HANDOFF.md) for full `atrace` / `framestats` analysis and AOSP feasibility notes)
    * `blurredBackground`: `true`
    * `showCurrentDate`: `true`
    * `activeTimes`: `true` (`07:00`–`00:00` daily)
-5. Disable the factory Polaroid slideshow launcher (reversible):
+6. Disable the factory Polaroid slideshow launcher (reversible):
    ```bash
    adb -s 192.168.50.149:5555 shell "su -c 'pm disable com.cloudhearing.polaroid.frame.android'"
    ```
@@ -124,7 +133,7 @@ Both frames are configured with identical active hours in `com.immichframe.immic
 ```bash
 adb connect 192.168.50.149:5555
 adb -s 192.168.50.149:5555 shell "su -c 'pm enable com.cloudhearing.polaroid.frame.android'"
-# Optional: restore stock WebView v44 from /data/local/tmp/webview_backup/
+# Optional: restore Bromite 96 (/data/local/tmp/webview_96_backup/) or stock v44 (/data/local/tmp/webview_backup/)
 adb -s 192.168.50.149:5555 shell "su -c 'mount -o rw,remount /system && rm -rf /system/app/webview/lib && cp -r /data/local/tmp/webview_backup/* /system/app/webview/ && chmod 755 /system/app/webview /system/app/webview/oat /system/app/webview/oat/arm && chmod 644 /system/app/webview/webview.apk /system/app/webview/oat/arm/* && chown -R root:root /system/app/webview && sync && mount -o ro,remount /system'"
 adb -s 192.168.50.149:5555 reboot
 ```
