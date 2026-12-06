@@ -42,16 +42,24 @@ To avoid running separate local machines or extra containers, **ImmichFrame** ru
 * **Service Unit:** `/etc/systemd/system/immichframe.service`
 * **Application Path:** `/opt/immichframe`
 * **Configuration:** `/opt/immichframe/Config/Settings.yml` (runtime source of truth is SQLite `/opt/immichframe/Config/immichframe.db`, editable live via `/admin`)
-* **Active Target Album:** `Photo-Frame` (`e1cbd7ad-4009-4333-a587-bcabc75760f6`, 389 assets backdated to 2024-01-01)
+* **Active Target Album:** `Photo-Frame` (`e1cbd7ad-4009-4333-a587-bcabc75760f6`, 415 assets across primary & partner accounts)
 * **Listen Address:** `http://0.0.0.0:8080` (External: `http://192.168.50.247:8080`)
 * **Local Backend Link:** Connects to Immich locally on `http://localhost:2283`
+* **Partner People Sharing (`person_user`):** Partner's 14 named people (`570ad3f2-...`) are shared with the primary Immich user (`612643b4-...`) via `person_user` (`role = 'read'`) in Immich Postgres so shared `Photo-Frame` photos return people tags to ImmichFrame.
 * **Features Configured:**
+  * `TransitionDuration`: `2` / `ShowProgressBar`: `false` (disabling the 60fps progress bar + `#clock` `filter: none` cuts Polaroid idle CPU from 56% to 15%)
   * `ImageFill`: `true` (Fills the display edge-to-edge via `CENTER_CROP`, removing pillarboxing/letterboxing)
   * `ShowPhotoDate`: `false` / `ShowAlbumName`: `false` / `ShowWeatherDescription`: `false`
   * `ImageZoom`: `false` / `ImagePan`: `false` (Steady non-distorted display)
   * `ImageLocationFormat`: `"City, State"` (Spaced format, country omitted)
-  * `Weather`: OpenWeatherMap integration configured for exact coordinates `37.262881, -121.863744` with station label set to **San Jose** in imperial units (`°F`), rounded to whole integers (`.toFixed(0)` in `2.Cuq1eMNM.js`).
-  * **Custom WebView CSS (`/opt/immichframe/wwwroot/index.html`, `#custom-px110-layout`):** Flush-left flex-column `#clock` (`3.25rem` clock, `1.35rem` date, `1.5rem` weather with icon on the right via `order: 4`), and `1.1rem` medium-weight bottom-right metadata with strong text/drop shadows.
+  * `Weather`: OpenWeatherMap (`https://openweathermap.org/img/wn/{IconId}.png`) configured for `37.262881, -121.863744` (**San Jose**, imperial `°F`), rounded to whole integers (`.toFixed(0)` in `2.Cuq1eMNM.js`).
+  * **Custom WebView CSS (`/opt/immichframe/wwwroot/index.html`, `#custom-px110-layout`):**
+    * Flush-left flex-column `#clock` (`filter: none !important;` to avoid offscreen blur passes while keeping text shadows), weather icon on the right (`order: 4`).
+    * Responsive `clamp(..., vw, ...)` sizing so physical proportions match across Polaroid (`961×601` CSS px @ `0.227 mm/px`) and Pexar (`1333×800` CSS px @ `0.178 mm/px`):
+      * `#clockdate`: `clamp(1.05rem, 1.62vw, 1.35rem)`
+      * `#clocktime`: `clamp(2.5rem, 3.9vw, 3.25rem)`
+      * `#clockweatherinfo`: `clamp(1.15rem, 1.8vw, 1.5rem)` (`img.icon-weather`: `clamp(1.55rem, 2.4vw, 2rem)`)
+      * `#imagelocation, .info-item`: `clamp(0.92rem, 1.55vw, 1.25rem)` with strong text/icon shadows (no dark pill).
 
 ### Management Commands (via Host / Antigravity LXC 107)
 ```bash
@@ -92,10 +100,11 @@ Both frames are configured with identical active hours in `com.immichframe.immic
 
 ### Setup Steps
 1. Connect via ADB (`adb connect 192.168.50.149:5555`).
-2. **Upgrade System WebView to Bromite `96.0.4664.183`** (last Bromite release using `com.android.webview` + supporting Android 6.0 API 23; stock v44 lacks ES6 support):
+2. **Upgrade System WebView to Bromite `96.0.4664.183` & Add Let's Encrypt Root CAs:**
    * Back up `/system/app/webview/*` to `/data/local/tmp/webview_backup/`.
    * Extract `lib/armeabi-v7a/*.so` (`libwebviewchromium.so`, `libcrashpad_handler_trampoline.so`) into `/system/app/webview/lib/arm/`.
-   * Replace `/system/app/webview/webview.apk` with Bromite `96.0.4664.183/arm_SystemWebView.apk`, remove `/system/app/webview/oat` and `/data/dalvik-cache/arm/*webview*`, fix permissions (`755` dirs, `644` files), and reboot.
+   * Replace `/system/app/webview/webview.apk` with Bromite `96.0.4664.183/arm_SystemWebView.apk` (last release using `com.android.webview` + supporting API 23), remove `/system/app/webview/oat` and `/data/dalvik-cache/arm/*webview*`, fix permissions (`755` dirs, `644` files).
+   * Install **ISRG Root X1** (`6187b673.0`) and **ISRG Root X2** (`8794b4e3.0`) into `/system/etc/security/cacerts/` (`644`, `root:root`) so `https://openweathermap.org` weather icons validate cleanly on Android 6.0.1, then reboot.
 3. Install `ImmichFrame_v52.apk`:
    ```bash
    adb -s 192.168.50.149:5555 install -r ImmichFrame_v52.apk
@@ -127,9 +136,9 @@ adb -s 192.168.50.149:5555 reboot
 
 ### Hardware & OS Details
 * **Device Model:** Pexar Frame (`PX-110`, board `dpf1106_mk_32`, USB VID/PID `0E8D:201C`, serial `110P20326110100776`)
-* **Screen Resolution:** 2000 × 1200 (~16:10 aspect ratio)
+* **Screen Resolution:** 2000 × 1200 (~16:10 aspect ratio, `240 dpi` = `1333×800` CSS px; brightness `204/255` = 80%, no ambient light sensor)
 * **OS:** Customized Android 11 (API 30), `armeabi-v7a`, Frameo-based firmware
-* **WebView:** Android System WebView `106.0.5249.126` (Chromium 106 — supports ImmichFrame WebView mode)
+* **WebView:** Android System WebView `106.0.5249.126` (Chromium 106 — supports ImmichFrame WebView mode; avoid `am force-stop` on Android 11 as it stalls `webview_zygote`—use `adb reboot` to reload `index.html`)
 * **Root Access:** `su 0` (`uid=0(root)`)
 * **IP Address:** `192.168.50.131` (Wi-Fi, SSID `NafMow_IoT`)
 * **Persistent ADB:** Port `5555` enabled persistently (`su 0 setprop persist.adb.tcp.port 5555`)
