@@ -45,7 +45,7 @@ To avoid running separate local machines or extra containers, **ImmichFrame** ru
 * **Active Target Album:** `Photo-Frame` (`e1cbd7ad-4009-4333-a587-bcabc75760f6`, 415 assets across primary & partner accounts)
 * **Listen Address:** `http://0.0.0.0:8080` (External: `http://192.168.50.247:8080`)
 * **Local Backend Link:** Connects to Immich locally on `http://localhost:2283`
-* **Partner People Sharing (`person_user`):** Partner's 14 named people (`570ad3f2-...`) are shared with the primary Immich user (`612643b4-...`) via `person_user` (`role = 'read'`) in Immich Postgres so shared `Photo-Frame` photos return people tags to ImmichFrame.
+* **Partner People Sharing (`person_user` + `trg_auto_share_named_person`):** All named people (`name <> ''`) are shared bidirectionally between `partner` accounts (`612643b4-...` <-> `570ad3f2-...`, currently 64 + 14 rows) in `person_user` (`role = 'read'`), and a Postgres trigger (`trg_auto_share_named_person` on `person` `AFTER INSERT OR UPDATE OF name`) automatically shares any newly named person so ImmichFrame always receives people tags for both users' photos. *(Rollback: `DROP TRIGGER IF EXISTS trg_auto_share_named_person ON person; DROP FUNCTION IF EXISTS auto_share_named_person_with_partner();`)*
 * **Features Configured:**
   * `TransitionDuration`: `2` / `ShowProgressBar`: `false` (disabling the 60fps progress bar + `#clock` `filter: none` cuts Polaroid idle CPU from 56% to 15%)
   * `ImageFill`: `true` (Fills the display edge-to-edge via `CENTER_CROP`, removing pillarboxing/letterboxing)
