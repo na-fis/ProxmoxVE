@@ -26,6 +26,18 @@ sharing the same FileLu key (key scope: whole account, `bucket: /`) and restic p
 **Encryption**: restic encrypts before upload. FileLu never sees plaintext. Compromise of
 FileLu keys does not expose data. **Losing the restic password = unrecoverable backup.**
 
+## 1b. FileLu S3 quirk: non-idempotent CreateBucket
+
+Files upload fine, but `HeadBucket` on buckets created from the FileLu **dashboard** can fail
+rclone's existence probe; rclone then calls `CreateBucket`, FileLu returns
+`409 BucketAlreadyExists`, and rclone treats 409 as fatal.
+
+- rclone against such a bucket: pass `--s3-no-check-bucket` (or `no_check_bucket = true` in the
+  remote config). Not related to API key scope — ListObjects/Get/Put/Delete work with the key.
+- restic is unaffected (different check path); repo init, backup, prune all work with no flags.
+- Bucket names are **globally unique** across FileLu, so a bare `gmail-archive` may be taken by
+  another account (409 while invisible in your bucket list).
+
 ## 2. Credentials & secrets (paths only, never commit values)
 
 | Secret | Immich (LXC 108) | Gmail (PVE host) |
