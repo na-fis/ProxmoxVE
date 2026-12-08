@@ -14,6 +14,11 @@ set +a
 echo "[$(date -Is)] start"
 restic snapshots >/dev/null 2>&1 || restic init
 restic backup --tag gmail-archive --host nextcloudpi \
+  --exclude 'maildir/xapian-indexes' \
+  --exclude 'maildir/dovecot.index*' \
+  --exclude 'maildir/**/dovecot.index*' \
+  --exclude 'dovecot-uidlist' \
+  --exclude 'maildir/**/dovecot-uidlist' \
   /srv/mail/archive \
   /root/gmail_archive.py \
   /root/make_label_folders.py \
