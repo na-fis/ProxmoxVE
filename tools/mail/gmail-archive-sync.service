@@ -1,0 +1,17 @@
+[Unit]
+Description=Gmail IMAP -> Maildir delta archive (Dovecot store on 106)
+Wants=network-online.target
+After=network-online.target dovecot.service
+
+[Service]
+Type=oneshot
+Environment=WORKERS=6
+ExecStartPre=/bin/mkdir -p /srv/mail/archive
+ExecStart=/usr/bin/python3 /root/gmail_archive.py --root /srv/mail/archive --passfile /root/.gmail-apppass
+ExecStartPost=/bin/chown -R vmail:vmail /srv/mail/archive
+ExecStartPost=/usr/bin/python3 /root/make_label_folders.py --root /srv/mail/archive
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=infinity
+StandardOutput=journal
+StandardError=journal

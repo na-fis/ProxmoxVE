@@ -1,0 +1,11 @@
+[Unit]
+Description=Gmail archive -> FileLu encrypted restic backup (on demand)
+Wants=network-online.target
+After=network-online.target gmail-archive-sync.service
+
+[Service]
+Type=oneshot
+ExecStart=/root/gmail-backup/backup.sh
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=infinity
