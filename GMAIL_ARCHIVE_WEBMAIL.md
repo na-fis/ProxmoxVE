@@ -149,20 +149,33 @@ Service: `systemctl restart dovecot`; logs `journalctl -u dovecot`.
 FTS index build (after maildir copy): `doveadm index -u archive '*'` (background; Xapian index
 lives on rootfs, `fts_xapian_partial=3`, `fts_message_max_size=50M`).
 
-## 4. Nextcloud Mail (LXC 106)
+## 4. Webmail UI (LXC 106) — SnappyMail, NC Mail removed
 
-- Nextcloud 32.0.1, app `mail` **5.13.5 installed and enabled**.
-- **Created as built**: account id `2` (recreated after the date fix), name `Gmail Archive`, `archive@localhost`,
-  IMAP `127.0.0.1:143` ssl-mode `none`, dummy SMTP. Verified with `occ mail:account:test 1`.
-- Account provisioning without UI (`occ` must run as www-data):
-  `su -s /bin/sh www-data -c 'php /var/www/nextcloud/occ mail:account:create ...'`
-  usage: `mail:account:create <user-id> <name> <email> <imap-host> <imap-port> <imap-ssl-mode> <imap-user> <imap-password> <smtp-host> <smtp-port> <smtp-ssl-mode> <smtp-user> <smtp-password> [password|xoauth2]`
-  For the archive: IMAP `127.0.0.1:993 ssl` user `archive`; SMTP can point at the same
-  host/port dummy (no sending needed) or be omitted — see `mail:account:create --help`.
-- Useful: `occ mail:account:test`, `mail:account:sync`, `mail:mailbox:list`,
-  `mail:mailbox:clear-cache`, `mail:account:debug`.
-- Note: `occ` is **not** on PATH in non-login shells on NCP; use
-  `su -s /bin/sh www-data -c 'php /var/www/nextcloud/occ <cmd>'`.
+**Decision (2026-12-08): Nextcloud Mail app was removed. SnappyMail is the webmail.**
+
+Why: NC Mail keeps its own copy of every message in MySQL (`oc_mail_messages`, 136k rows) and
+maintains a second index; that duplication caused multi-hour syncs and stale `sent_at` dates
+after the Maildir mtime fix. SnappyMail is a pure IMAP client — no server-side mail DB, no
+sync wait, and search goes straight to Dovecot's Xapian FTS.
+
+As built on 106:
+- `snappymail` app **3.2.1** installed and enabled (`occ app:install snappymail`).
+- App data: `/var/www/nextcloud/data/appdata_snappymail/`; config
+  `_data_/_default_/domains/default.json` (no entry in Nextcloud's normal appdata dir).
+- Default domain set to IMAP `127.0.0.1:143`, `type: 0` (plain, loopback), `shortLogin: true`
+  so users log in as **`archive`** (no `@domain`), `lowerLogin: true`, SSL verify off.
+- SMTP set to `127.0.0.1:25` with `"disabled": true` — sending is intentionally unavailable.
+- Nextcloud Mail fully removed: `occ app:remove mail` **and** `DROP TABLE oc_mail_*` (22 tables)
+  because `mail:clean-up` leaves orphan rows behind. MySQL `nextcloud` schema back to ~100 MB.
+- URL: `https://cloud.lan/apps/snappymail/` (NC login, then IMAP login with `archive` +
+  the password from `/root/.config/gmail-backup/archive-pass`).
+- No ACL hardening on purpose: deleting mail from the archive is allowed; bigrust copy and the
+  FileLu restic snapshots are the safety net.
+
+Archive policy (important): this is an **archive, not a sync**. `gmail_archive.py` is run
+explicitly when new mail must be pulled from Gmail before trimming it there; there is no
+mbsync/continuous mirror. `gmail-archive-backup` is then run manually to push the delta to
+FileLu.
 
 ### Label folders (Gmail-like) — implemented
 
