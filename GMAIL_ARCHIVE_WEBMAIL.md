@@ -99,6 +99,22 @@ Config is **`/etc/dovecot/local.conf`** (last include), `10-auth.conf` has
 | `userdb static { uid/gid/home }` | **not accepted**; use `userdb passwd-file { passwd_file_path = ... }` (or `userdb_static_*` naming) |
 | `passdb passwd-file` args line | `passdb passwd-file { passwd_file_path = ...; default_password_scheme = plain }` |
 
+**Dovecot 2.4 FTS quirks (cost ~40 min to discover):**
+- `mail_plugins` is a dict: `mail_plugins { fts = yes; fts_xapian = yes }` (a plain
+  `mail_plugins = fts fts_xapian` string parses but the plugin stays disabled).
+- The driver must be a **named settings block**, not a key: `fts_driver = xapian` **plus**
+  `fts xapian { }`; `fts { }` alone is a fatal "missing section name".
+- FTS refuses to start without a language: a **top-level** `language en { default = yes }`
+  block (nesting it inside `fts xapian {}` gives "Filter language=en unexpectedly not found").
+- `doveadm fts rescan -u archive` then `doveadm index -u archive '*'`; the Xapian index lands
+  in `maildir/xapian-indexes` (~750 MB after partial run; full build is hours on 2 vCPU, run
+  detached: `setsid nohup doveadm index -u archive "*" &`).
+- Label folders are created as root by the linker script; `chown -R vmail:vmail` must run
+  **after** the label step (the sync unit does labels → chown; earlier order broke Dovecot
+  with "file_dotlock_create ... Permission denied").
+- `parse_labels` receives IMAP-escaped names (`\\Inbox`); `make_label_folders.normalize()`
+  collapses the doubling so system labels are skipped instead of becoming 225k hardlinks.
+
 Effective settings: `mail_driver=maildir`, `mail_path=/srv/mail/%{user|username}/maildir`,
 `mail_uid/mail_gid=vmail` (system user `vmail`, uid 5000), `ssl=yes` with the Debian
 self-signed cert `/etc/dovecot/private/dovecot.pem` (clients must accept/trust; a Traefik
@@ -106,8 +122,8 @@ TCP/993 passthrough with the LE cert is the future fix if Spark complains), FTS 
 `fts_driver = xapian` + `mail_plugins = $mail_plugins fts fts_xapian`.
 
 Auth file `/etc/dovecot/users` (root:dovecot 0640), passwd-file format:
-`archive:<password>:5000:5000::/srv/mail/archive`.
-**Current archive password is still the temporary `testpass` — rotate before phone use.**
+`archive:<password>:5000:5000::/srv/mail/archive`. Password rotated to a random 24-char
+value stored at `/root/.config/gmail-backup/archive-pass` (0600, 106).
 
 Verified: IMAPS 993 login as `archive`, `LIST`/`SELECT INBOX` OK on a seeded message.
 
@@ -118,6 +134,8 @@ lives on rootfs, `fts_xapian_partial=3`, `fts_message_max_size=50M`).
 ## 4. Nextcloud Mail (LXC 106)
 
 - Nextcloud 32.0.1, app `mail` **5.13.5 installed and enabled**.
+- **Created as built**: account id `1`, name `Gmail Archive`, `archive@localhost`,
+  IMAP `127.0.0.1:143` ssl-mode `none`, dummy SMTP. Verified with `occ mail:account:test 1`.
 - Account provisioning without UI (`occ` must run as www-data):
   `su -s /bin/sh www-data -c 'php /var/www/nextcloud/occ mail:account:create ...'`
   usage: `mail:account:create <user-id> <name> <email> <imap-host> <imap-port> <imap-ssl-mode> <imap-user> <imap-password> <smtp-host> <smtp-port> <smtp-ssl-mode> <smtp-user> <smtp-password> [password|xoauth2]`
