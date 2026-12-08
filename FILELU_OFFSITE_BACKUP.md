@@ -1,5 +1,3 @@
-> Repo copies of the mail scripts/units: `tools/mail/` (deployed to LXC 106 as `/root/...`).
-
 # FileLu offsite encrypted backups (service + design)
 
 Source of truth for everything backed up to **FileLu S5 (S3-compatible)** from this
@@ -15,15 +13,15 @@ file is the current state).
 |---|---|
 | Provider | FileLu, plan 2 TB |
 | Endpoint | `https://us.s5lu.com` (US/Pacific), region string `us-east-1` |
-| Bucket | `immich-backup` (one bucket, one prefix per dataset) |
+| Buckets | `immich-backup` (Immich) and `nafis-gmail-archive` (mail) — FileLu bucket names are **globally unique**, so a bare `gmail-archive` name was already taken by another customer |
 | Immich repo | `s3:https://us.s5lu.com/immich-backup/immich` |
-| Gmail repo | `s3:https://us.s5lu.com/immich-backup/gmail-archive` |
+| Gmail repo | `s3:https://us.s5lu.com/nafis-gmail-archive` (whole bucket = repo root, no prefix) |
 | Tool | `restic` (client-side encryption: AES-256 + Poly1305, content-addressed dedupe) |
 | Transport | native S3 (multipart, retries/resume). No FileLu Vault/SSC trust needed |
 | Fallback | `restic -r rclone:s5:immich-backup/<repo>` if S3 ever misbehaves |
 
-Separate repo prefixes (not separate buckets) so retention/prune of one dataset can never
-touch the other, while sharing the same FileLu key and restic password.
+Separate buckets/repos so retention/prune of one dataset can never touch the other, while
+sharing the same FileLu key (key scope: whole account, `bucket: /`) and restic password.
 
 **Encryption**: restic encrypts before upload. FileLu never sees plaintext. Compromise of
 FileLu keys does not expose data. **Losing the restic password = unrecoverable backup.**
@@ -99,8 +97,8 @@ manual/incremental runs when wanted. **Not scheduled** — no timer, no spindown
 |---|---|
 | Runner | **LXC 106** (owns the live Maildir; restic installed there) |
 | Source | `/srv/mail/archive` (`maildir/`, `meta.jsonl`, `state.json`) + scripts + Dovecot config |
-| Repo | `s3:https://us.s5lu.com/immich-backup/gmail-archive` (separate repo, same restic password as Immich) |
-| Key | one FileLu key with whole-account access (`~/.config/filelu_s5_key.yaml`, `bucket: /`); repo path still prefix-scoped to `immich-backup/gmail-archive` |
+| Repo | `s3:https://us.s5lu.com/nafis-gmail-archive` (separate repo, same restic password as Immich) |
+| Key | one FileLu key with whole-account access (`~/.config/filelu_s5_key.yaml`, `bucket: /`); repo is the whole `nafis-gmail-archive` bucket (no prefix) |
 | Creds on 106 | `/root/.config/gmail-backup/{env,pass}` (0600), cache `/var/cache/restic` |
 | Script | `/root/gmail-backup/backup.sh` (flock, init-if-missing, backup, forget) |
 | Unit | `gmail-archive-backup.service` (oneshot, **no timer**; `systemctl start gmail-archive-backup`) |
