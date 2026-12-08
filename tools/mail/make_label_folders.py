@@ -21,6 +21,11 @@ import sys
 DEFAULT_ROOT = "/srv/mail/archive"
 SYSTEM = {"\\Inbox", "\\Sent", "\\Draft", "\\Starred", "\\Important",
           "\\Spam", "\\Trash", "\\All", "\\Flagged", "\\Scheduled"}
+
+
+def normalize(label):
+    """IMAP quoting leaves doubled backslashes: '\\\\Inbox' -> '\\Inbox'."""
+    return label.replace("\\\\", "\\")
 NAME_RE = re.compile(r"[,.][Uu]=(\d+):")
 
 
@@ -73,7 +78,8 @@ def main():
             path = src.get(uid)
             if not path:
                 continue
-            for label in rec.get("labels") or []:
+            for raw in rec.get("labels") or []:
+                label = normalize(raw)
                 if not label or label in SYSTEM:
                     continue
                 ld = label_dir(maildir, label)
