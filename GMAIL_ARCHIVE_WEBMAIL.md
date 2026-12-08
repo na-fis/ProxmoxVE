@@ -1,5 +1,3 @@
-> Repo copies of the archiver, label linker and systemd units: `tools/mail/` (deployed to LXC 106 as `/root/...`).
-
 # Gmail quota cleanup + self-hosted mail archive (design & as-built)
 
 Covers: why the Google account was over quota, what was deleted/archived, the IMAP
@@ -83,7 +81,7 @@ Copy locations:
 |---|---|---|
 | Live store | `/srv/mail/archive/maildir` (LXC 106 rootfs, NVMe) | served by Dovecot + Nextcloud Mail |
 | Cold copy | `/mnt/bigrust/gmail-archive` (PVE, btrfs zstd, HDD) | seed/backup of the original bootstrap run |
-| Offsite | FileLu `immich-backup/gmail-archive` (restic, on-demand) | disaster recovery |
+| Offsite | FileLu `nafis-gmail-archive` (restic, on-demand) | disaster recovery |
 
 ## 3. Dovecot (LXC 106) — as built
 
