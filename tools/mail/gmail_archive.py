@@ -38,6 +38,7 @@ NAME_RE = re.compile(r"[,.][Uu]=(\d+):")
 
 _counter = 0
 _clock = threading.Lock()
+UID_EPOCH = {}  # uid -> true INTERNALDATE epoch, loaded from meta.jsonl
 
 
 def log(msg):
@@ -70,23 +71,27 @@ def existing_uids():
     return seen
 
 
-def unique_name(uid, flags):
+def unique_name(uid, flags, ts=None):
     global _counter
     with _clock:
         _counter += 1
         seq = _counter
     fstr = "".join(sorted({FLAGMAP.get(x, "") for x in flags}))
-    return (f"{int(time.time())}.M{uid}P{os.getpid()}.S{seq}.{HOST},"
+    return (f"{ts or int(time.time())}.M{uid}P{os.getpid()}.S{seq}.{HOST},"
             f"U={uid}:2,{fstr}")
 
 
 def write_msg(uid, raw, flags):
-    name = unique_name(uid, flags)
+    ts = UID_EPOCH.get(uid)
+    name = unique_name(uid, flags, ts)
     tmp = os.path.join(MAILDIR, "tmp", name)
     dest = os.path.join(MAILDIR, "cur", name)
     with open(tmp, "wb") as fh:
         fh.write(raw)
     os.rename(tmp, dest)
+    if ts:
+        # Dovecot derives INTERNALDATE from mtime for Maildir
+        os.utime(dest, (ts, ts))
 
 
 def parse_flags(blob):
@@ -222,8 +227,28 @@ def worker(batches):
         pass
 
 
+def load_uid_epochs():
+    import email.utils
+    out = {}
+    if not os.path.exists(META):
+        return out
+    with open(META) as fh:
+        for line in fh:
+            try:
+                r = json.loads(line)
+            except Exception:
+                continue
+            d, uid = r.get("date"), r.get("uid")
+            if d and uid:
+                try:
+                    out[uid] = int(email.utils.parsedate_to_datetime(d).timestamp())
+                except Exception:
+                    pass
+    return out
+
+
 def main():
-    global ROOT, MAILDIR, META, STATE, LOG, LOCK, PASSFILE
+    global ROOT, MAILDIR, META, STATE, LOG, LOCK, PASSFILE, UID_EPOCH
     limit = None
     if "--limit" in sys.argv:
         limit = int(sys.argv[sys.argv.index("--limit") + 1])
@@ -251,6 +276,8 @@ def main():
     log(f"server: {len(uids)} uids")
 
     meta_pass(uids)
+    UID_EPOCH = load_uid_epochs()
+    log(f"dates known for {len(UID_EPOCH)} uids")
 
     have = existing_uids()
     todo = [u for u in uids if u not in have]

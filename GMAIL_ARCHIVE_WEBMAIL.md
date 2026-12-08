@@ -83,6 +83,24 @@ Copy locations:
 | Cold copy | `/mnt/bigrust/gmail-archive` (PVE, btrfs zstd, HDD) | seed/backup of the original bootstrap run |
 | Offsite | FileLu `nafis-gmail-archive` (restic, on-demand) | disaster recovery |
 
+### Dates: INTERNALDATE comes from the file mtime (important)
+
+Dovecot 2.4 `maildir_mail_get_received_date()` uses **`st_mtime`**, not the filename
+timestamp. Archives fetched "now" therefore showed every message as "today" in Nextcloud
+Mail. Both the filename prefix and the mtime must be set to the true IMAP date:
+
+- `meta.jsonl` `date` field (IMAP `INTERNALDATE`) is the source of truth.
+- `tools/mail/fix_maildir_dates.py` renames `<dl-epoch>.M<uid>...` → `<true-epoch>.M<uid>...`
+  and `os.utime()`s every message (including label-folder hardlinks; one inode, so one touch).
+- `gmail_archive.py` now writes future messages with the real epoch and sets mtime
+  (`UID_EPOCH` map loaded from meta).
+- After changing dates: stop dovecot, delete `maildir/dovecot*` (index + uidlist +
+  uidvalidity), start dovecot, `doveadm force-resync -u archive '*'`, then rebuild FTS.
+- Verify: `IMAP FETCH 1:3 (INTERNALDATE)` must show the original years (e.g. 2007/2008).
+- Nextcloud Mail caches `internal_date` in its DB → after a date fix the account must be
+  deleted and recreated (`occ mail:account:delete <id>` + `mail:account:create`) or its cache
+  cleared (`mail:mailbox:clear-cache`), otherwise the UI keeps stale dates.
+
 ## 3. Dovecot (LXC 106) — as built
 
 Dovecot **2.4.1** on Debian 13, installed with `dovecot-imapd dovecot-fts-xapian`.
@@ -134,7 +152,7 @@ lives on rootfs, `fts_xapian_partial=3`, `fts_message_max_size=50M`).
 ## 4. Nextcloud Mail (LXC 106)
 
 - Nextcloud 32.0.1, app `mail` **5.13.5 installed and enabled**.
-- **Created as built**: account id `1`, name `Gmail Archive`, `archive@localhost`,
+- **Created as built**: account id `2` (recreated after the date fix), name `Gmail Archive`, `archive@localhost`,
   IMAP `127.0.0.1:143` ssl-mode `none`, dummy SMTP. Verified with `occ mail:account:test 1`.
 - Account provisioning without UI (`occ` must run as www-data):
   `su -s /bin/sh www-data -c 'php /var/www/nextcloud/occ mail:account:create ...'`
