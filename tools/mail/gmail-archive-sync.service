@@ -8,8 +8,9 @@ Type=oneshot
 Environment=WORKERS=6
 ExecStartPre=/bin/mkdir -p /srv/mail/archive
 ExecStart=/usr/bin/python3 /root/gmail_archive.py --root /srv/mail/archive --passfile /root/.gmail-apppass
-ExecStartPost=/bin/chown -R vmail:vmail /srv/mail/archive
+# label folders first (hardlinks created as root), then fix ownership for Dovecot
 ExecStartPost=/usr/bin/python3 /root/make_label_folders.py --root /srv/mail/archive
+ExecStartPost=/bin/chown -R vmail:vmail /srv/mail/archive
 Nice=10
 IOSchedulingClass=idle
 TimeoutStartSec=infinity

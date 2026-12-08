@@ -117,9 +117,8 @@ manual/incremental runs when wanted. **Not scheduled** — no timer, no spindown
 | Retention | `restic forget --tag gmail-archive --keep-last 3 --prune` (tag-scoped so it can never prune Immich) |
 | Delta | automatic: restic content-addressed → repeat runs upload only changed chunks (new mail + metadata) |
 | Backed-up paths | `/srv/mail/archive`, `/root/gmail_archive.py`, `/root/make_label_folders.py`, `/etc/dovecot/local.conf`, `/etc/dovecot/users` (all inside the encrypted repo) |
-| Size | ≈12.5 GiB raw → ≈8–11 GiB on FileLu after dedupe/compression |
-| Verified | repo init / backup / snapshots / delete+prune smoke test passed from 106 (2026-12-08) |
-| TODO verify | full seed + `restic check` + restore 1 random message and sha256-compare |
+| Size | 12.5 GiB raw → **4.25 GiB** on FileLu (2.95× compression, restic zstd) |
+| Verified (2026-12-08) | repo init + smoke test; **full seed done**: snapshot `74a0cf06`, 136,534 msgs, 12.486 GiB uncompressed → **4.239 GiB stored (2.95× compression)**, bucket usage 4.25 GiB; `restic check` no errors; random message restored and sha256-matched |
 
 Run / restore (from 106):
 
