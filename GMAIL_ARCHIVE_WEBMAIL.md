@@ -164,6 +164,15 @@ As built on 106:
   `_data_/_default_/domains/default.json` (no entry in Nextcloud's normal appdata dir).
 - Default domain set to IMAP `127.0.0.1:143`, `type: 0` (plain, loopback), `shortLogin: true`
   so users log in as **`archive`** (no `@domain`), `lowerLogin: true`, SSL verify off.
+- SnappyMail **refuses logins lacking a domain config** ("<addr> has no domain configuration"):
+  `domains/disabled` shipped with `gmail.com` listed. Fixed by removing `gmail.com` from
+  `domains/disabled` and rewriting `domains/gmail.com.json` to the local Dovecot
+  (`127.0.0.1:143`, type 0, SMTP disabled) — note this file ships with single-quoted JSON, so
+  regenerate it from `default.json` instead of parsing it.
+- Dovecot accepts both usernames for the same mailbox: `mail_home = /srv/mail/archive`,
+  `mail_path = %{home}/maildir`, and `/etc/dovecot/users` has `archive` **and**
+  `nafubd@gmail.com` entries (both uid/gid 5000). Verified both logins report 136,534 messages.
+  Login password is the archive password, **not** the Gmail password.
 - SMTP set to `127.0.0.1:25` with `"disabled": true` — sending is intentionally unavailable.
 - Nextcloud Mail fully removed: `occ app:remove mail` **and** `DROP TABLE oc_mail_*` (22 tables)
   because `mail:clean-up` leaves orphan rows behind. MySQL `nextcloud` schema back to ~100 MB.
