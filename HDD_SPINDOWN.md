@@ -67,7 +67,16 @@ To ensure zero disconnects while still letting drives spin down safely via `hd-i
    - **Sonarr & Radarr (LXC 102):** `rescanAfterRefresh` set to `afterManual` (avoids 12h/24h full-directory tree walks across `sdb` and `sdc`).
    - **Plex (LXC 100):** `FSEventLibraryUpdatesEnabled=1` (`inotify`), `ScheduledLibraryUpdatesEnabled=0` (no timed folder polling).
    - **Sunday Maintenance Window (`/etc/cron.d/security_clips_cleanup`):** Moved from `02:30` to `03:35` so host clip pruning aligns right after HA's `03:15` weekly archival and before `04:00` `vzdump`.
-4. **Rebuilt Boot Image:**
+   - **Spinning-Disk `noatime` (`/etc/fstab`):** Added `noatime` to `/mnt/smalldrv` and `/mnt/bigrust` (matching `/mnt/exfat_bigdrv_host`) to prevent read-triggered metadata `atime` writes.
+4. **Immich NVMe Write-Cache Tier (`mergerfs` + 48h Mover):**
+   - Created an 80 GB LVM-thin volume (`pve/immich-cache`, `ext4`, mounted at `/mnt/nvme-immich-cache` with `noatime,discard`) with `library/`, `upload/`, and `encoded-video/` owned by `100999:100991`.
+   - Mounted `/mnt/immich-pool` via `mergerfs` (`/etc/fstab`) combining `/mnt/nvme-immich-cache:/mnt/bigrust/immich` with `allow_other,cache.files=partial,dropcacheonclose=false,category.create=ff,moveonenospc=true,minfreespace=4G`. `category.create=ff` routes all new uploads, Storage Template renames (`upload/` → `library/`), and video transcodes (`encoded-video/`) to NVMe without waking `bigrust`.
+   - Updated LXC 108 (`108.conf`) bind-mounts while keeping `thumbs/`, `profile/`, and `backups/` on LXC 108's NVMe `rootfs`:
+     - `mp0`: `/mnt/immich-pool/library` → `/opt/immich/upload/library`
+     - `mp1`: `/mnt/immich-pool/upload` → `/opt/immich/upload/upload`
+     - `mp2`: `/mnt/immich-pool/encoded-video` → `/opt/immich/upload/encoded-video`
+   - Scheduled `/usr/local/sbin/immich-mover.sh` via `immich-mover.timer` at **`03:45` every 2 days (`*-*-1/2 03:45:00`)** (aligned with the `04:00` `vzdump` / `04:30` `immich-backup.timer` window) to flush files older than 60 minutes from `/mnt/nvme-immich-cache` to `/mnt/bigrust/immich` via `rsync -a --remove-source-files`, exiting immediately without touching `bigrust` if nothing is queued.
+5. **Rebuilt Boot Image:**
    Rebuilt the host boot ramdisk using `update-initramfs -u` to apply the quirks at boot.
 
 ---
