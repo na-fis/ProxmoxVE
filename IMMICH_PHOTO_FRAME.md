@@ -51,6 +51,7 @@ To avoid running separate local machines or extra containers, **ImmichFrame** ru
   * Hidden `ProgressBar` (`lr`) uses `setTimeout` instead of a 53 Hz `requestAnimationFrame` `Tween` when `ShowProgressBar: false`.
   * `se()` defers next-slide prefetching/blob eviction until `transitionDuration * 1000 + 500 ms` after transition start (so it runs during the 28s idle window).
   * `will-change: opacity` on the transition wrapper (`dn`) + `img.decode()` pre-decode in `ba(W)`.
+  * `$t()` performs `splitview` portrait lookahead: if `v[0]` is a portrait image and `v[1]` is not, it moves the next portrait image in `v` to index `1` (or appends a fresh `/api/Asset` batch via `Wi` if no portrait remains in `v`) so portraits always pair in `splitview` rather than falling back to single-image `object-cover` cropping.
 * **Features Configured:**
   * `TransitionDuration`: `2` / `ShowProgressBar`: `false` (disabling the 60fps progress bar + `#clock` `filter: none` cuts Polaroid idle CPU from 56% to 15%)
   * `ImageFill`: `true` (Fills the display edge-to-edge via `CENTER_CROP`, removing pillarboxing/letterboxing)
