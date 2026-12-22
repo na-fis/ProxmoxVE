@@ -42,10 +42,10 @@ rclone's existence probe; rclone then calls `CreateBucket`, FileLu returns
 
 | Secret | Immich (LXC 108) | Gmail (PVE host) |
 |---|---|---|
-| S3 keys + repo env | `/root/.config/immich-backup/env` (0600) | `/root/.config/gmail-backup/env` (0600) |
-| restic password | `/root/.config/immich-backup/pass` (0600) | `/root/.config/gmail-backup/pass` (0600) |
-| rclone config (fallback) | `/root/.config/rclone/rclone.conf` (0600) | same file on host (has `gdrive:` only today) |
-| restic cache | `/var/cache/restic` (NVMe, never on bigrust) | `/var/cache/restic` on host |
+| S3 keys + repo env | `/etc/immich-backup/env` (`root:immich`, 0640) | `/root/.config/gmail-backup/env` (0600) |
+| restic password | `/etc/immich-backup/pass` (`root:immich`, 0640) | `/root/.config/gmail-backup/pass` (0600) |
+| rclone config (fallback) | `/etc/immich-backup/rclone.conf` (`root:immich`, 0640) | same file on host (has `gdrive:` only today) |
+| restic cache | `/var/cache/restic-immich` (`immich:immich`, 0700, NVMe) | `/var/cache/restic` on host |
 | Human copy | Bitwarden + one offline copy of restic password | same |
 
 `env` file keys: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`,
@@ -67,25 +67,27 @@ From `HDD_SPINDOWN.md`: `/mnt/bigrust` (`/dev/sdc`) spins down after 45 min idle
 
 | Item | Value |
 |---|---|
-| Container | VMID 108, `192.168.50.247`, Debian 13, 4 vCPU / 6 GB |
-| Immich | 3.4.2, native `/opt/immich` |
-| Payload | `upload/library` (132 GB), `upload/upload` (49 GB), `upload/profile`, `.env`, latest DB dump |
+| Container | VMID 108, `192.168.50.247`, Debian 13, 4 vCPU / 10 GB |
+| Immich | 4.0.0, native `/opt/immich` (vchord `1.1.1`) |
+| Payload | `upload/library`, `upload/upload`, `upload/profile`, `.env`, latest DB dump |
 | Excluded | `thumbs/`, `encoded-video/` (regenerated on restore) |
-| DB dump | `pg_dumpall | zstd -3` → `/var/backups/immich/immich-db-*.sql.zst`, keep last 3 local |
-| Script | `/root/immich-backup/backup.sh` (flock, dump+verify, `restic init` if absent, `backup --tag immich --host immich`, `forget --keep-last 7 --prune`) |
+| DB dump | `pg_dumpall | zstd -3` → `/var/backups/immich/immich-db-*.sql.zst` (`root:immich`, 0640), keep last 3 local |
+| Script | `/root/immich-backup/backup.sh` (flock, dump+verify, `restic --no-lock cat config` check [init only on exit 10], `restic unlock`, `backup --tag immich --host immich` run as `immich`, `forget --keep-last 7 --prune`) |
 | Service | `/etc/systemd/system/immich-backup.service` (oneshot, `Nice=10`, idle IO, `TimeoutStartSec=infinity`) |
 | Timer | `/etc/systemd/system/immich-backup.timer`, `OnCalendar=*-*-1/2 04:30:00`, `Persistent=true`, enabled |
 | Retention | `--keep-last 7` → current + 6 previous, ≈14 days undo at 2-day cadence, only deltas cost space |
 | RPO / RTO | ≤48 h; restore ≈181 GB download (~4 h at 100 Mbps) + Immich startup |
 
-Repo status (verified): initialized, **0 snapshots** — first seed run has not happened yet.
+> **Note (2026-12-21 fixes):**
+> 1. **`restic` runs as `immich` (not container `root`):** `/mnt/immich-pool` is a host `fuse.mergerfs` mount (`default_permissions`) whose `library`/`upload`/`encoded-video` directories are `2700` owned by host `100999:100991` (`immich:immich`). Inside unprivileged LXC 108, container `root` maps to `100000` and receives `Permission denied` on FUSE. Running `restic` as `immich` keeps `mergerfs` and `2700` permissions untouched. Credentials live in `/etc/immich-backup/{env,pass,rclone.conf}` (`root:immich`, `0640`) and cache in `/var/cache/restic-immich` (`immich:immich`, `0700`).
+> 2. **Repo existence check & stale locks:** `backup.sh` previously ran `if ! restic snapshots >/dev/null 2>&1; then restic init; fi`, which swallowed an unreadable stale lock error on FileLu S5 and misreported the repo as uninitialized. It now checks `restic --no-lock cat config` (only calling `init` on exit code `10`), fails loudly on other errors, and runs `restic unlock` before `backup`.
 
 Manual run / logs:
 
 ```bash
 pve pct exec 108 -- systemctl start immich-backup.service
 pve pct exec 108 -- journalctl -u immich-backup -f
-pve pct exec 108 -- bash -c 'set -a; . /root/.config/immich-backup/env; set +a; restic snapshots; restic stats --mode raw-data'
+pve pct exec 108 -- runuser -u immich -- bash -c 'set -a; . /etc/immich-backup/env; set +a; export RESTIC_CACHE_DIR=/var/cache/restic-immich; restic snapshots; restic stats --mode raw-data'
 ```
 
 Restore (short):
